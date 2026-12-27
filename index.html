@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rezeptbuch</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rezeptbuch">
+<meta name="claude:search" content="Ein schlankes Rezeptbuch: Rezepte eintippen oder aus Post-Text und Screenshots übernehmen, mit Suche.">
+<style>
+:root{color-scheme:light;--bg:#f2f5ef;--card:#fff;--ink:#1d2b24;--mute:#5c6b62;--line:#d5ddd3;--acc:#8e1f4f;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141b17;--card:#1e2822;--ink:#e8efe9;--mute:#9daea3;--line:#34433a;--acc:#f08ab5;--on:#2a0816}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141b17;--card:#1e2822;--ink:#e8efe9;--mute:#9daea3;--line:#34433a;--acc:#f08ab5;--on:#2a0816}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}h1,h2{font-family:Georgia,serif;margin:8px 0}
+input,textarea,button{font:inherit;border-radius:8px;border:1px solid var(--line);padding:10px;background:var(--card);color:var(--ink)}
+input,textarea{width:100%;margin:4px 0 10px}button{cursor:pointer}.p{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-bottom:8px}
+small{color:var(--mute)}li{margin-bottom:6px;overflow-wrap:anywhere}
+</style></head><body><main id="m"><p>Lädt …</p></main>
+<script>
+let col=null,ai=null,canImg=false,list=[],q="",msg="";
+const m=document.getElementById("m");
+function el(t,a={},...k){const e=document.createElement(t);Object.assign(e,a);e.append(...k.filter(x=>x!=null));return e}
+const btn=(t,f,c="")=>el("button",{textContent:t,onclick:f,className:c});
+function local(){try{return JSON.parse(localStorage.rz||"[]")}catch{return[]}}
+async function save(r){
+ if(col)await col.doc(r.id).set(r);
+ const i=list.findIndex(x=>x.id===r.id);i<0?list.unshift(r):list[i]=r;
+ if(!col)try{localStorage.rz=JSON.stringify(list)}catch{alertMsg("Speichern nicht möglich.")}
+}
+function alertMsg(t){msg=t;const s=document.getElementById("s");if(s)s.textContent=t}
+function home(){
+ m.dataset.v="home";
+ const box=el("div");
+ const fill=()=>{const f=list.filter(r=>(r.titel+r.zutaten.join()).toLowerCase().includes(q.toLowerCase()));
+  box.replaceChildren(...f.map(r=>el("button",{className:"item",onclick:()=>show(r.id)},el("span",{textContent:r.titel}))));
+  if(!f.length)box.append(el("p",{textContent:list.length?"Nichts gefunden.":"Noch keine Rezepte. Tippe dein erstes ein oder übernimm eins von Instagram."}))};
+ m.replaceChildren(el("h1",{textContent:"Mein Rezeptbuch"}),
+  el("div",{className:"row"},btn("Rezept eintippen",()=>edit(),"p"),btn("Von Instagram",imp)),
+  el("input",{placeholder:"Suchen (Titel oder Zutat)",value:q,oninput:e=>{q=e.target.value;fill()}}),el("small",{id:"s",textContent:msg}),box);
+ fill();
+}
+function show(id){
+ const r=list.find(x=>x.id===id);m.dataset.v=id;msg="";
+ const del=btn("Löschen",async()=>{if(del.textContent==="Löschen")return del.textContent="Wirklich löschen?";
+  try{if(col)await col.doc(id).delete();list=list.filter(x=>x.id!==id);if(!col)localStorage.rz=JSON.stringify(list);home()}catch{alertMsg("Löschen fehlgeschlagen.")}});
+ m.replaceChildren(btn("Zurück",home),el("h2",{textContent:r.titel}),el("small",{id:"s"}),
+  el("p",{textContent:r.info||""}),
+  r.link&&/^https:\/\//.test(r.link)?el("a",{href:r.link,textContent:"Original-Post öffnen",target:"_blank",rel:"noopener",style:"color:var(--acc)"}):null,
+  el("h2",{textContent:"Zutaten"}),el("ul",{},...r.zutaten.map(z=>el("li",{textContent:z}))),
+  el("h2",{textContent:"Zubereitung"}),el("ol",{},...r.schritte.map(z=>el("li",{textContent:z}))),
+  el("div",{className:"row"},btn("Bearbeiten",()=>edit(r)),del));
+ scrollTo(0,0);
+}
+function field(label,v,rows){const i=el(rows?"textarea":"input",{value:v||""});if(rows)i.rows=rows;return[el("label",{},label,i),i]}
+const lines=s=>s.split("\n").map(x=>x.trim()).filter(Boolean);
+function edit(r={}){
+ m.dataset.v="edit";msg="";
+ const[a,t]=field("Titel",r.titel),[b,z]=field("Zutaten (eine pro Zeile)",(r.zutaten||[]).join("\n"),7),[c,s]=field("Schritte (einer pro Zeile)",(r.schritte||[]).join("\n"),7),[d,n]=field("Notiz (Portionen, Zeit …)",r.info);
+ const ok=btn("Rezept speichern",async()=>{
+  if(!t.value.trim())return alertMsg("Bitte gib einen Titel ein.");
+  ok.disabled=true;
+  const neu={id:r.id||"r"+Date.now(),titel:t.value.trim(),zutaten:lines(z.value),schritte:lines(s.value),info:n.value.trim(),link:r.link||""};
+  try{await save(neu);show(neu.id)}catch{ok.disabled=false;alertMsg("Speichern fehlgeschlagen. Bitte nochmal versuchen.")}},"p");
+ m.replaceChildren(btn("Abbrechen",home),el("h2",{textContent:"Rezept"}),a,b,c,d,ok,el("p",{id:"s"}));scrollTo(0,0);
+}
+function parse(text){
+ const r={titel:"",zutaten:[],schritte:[]};let part="";
+ for(let x of lines(text.replace(/#[^\s#]+/g,""))){
+  if(/^(zutaten|ingredients)\b/i.test(x)){part="zutaten";continue}
+  if(/^(zubereitung|anleitung|so geht|instructions|method)/i.test(x)){part="schritte";continue}
+  x=x.replace(/^([-•*▪️✔️]+|\d+[.)])\s*/u,"");if(!x)continue;
+  if(!r.titel){r.titel=x;continue}
+  r[part||(/^[\d½¼¾]/.test(x)&&x.length<60?"zutaten":"schritte")].push(x)}
+ return r}
+function imp(){
+ m.dataset.v="imp";msg="";
+ const[a,l]=field("Link zum Post (wird mitgespeichert)",""),[b,t]=field("Bildunterschrift hier einfügen","",10);
+ const go=btn("Rezept übernehmen",()=>{
+  if(!t.value.trim())return alertMsg("Bitte füge den Text aus dem Post ein.");
+  edit({...parse(t.value),link:l.value.trim()});alertMsg("Bitte kurz prüfen und speichern.")},"p");
+ m.replaceChildren(btn("Zurück",home),el("h2",{textContent:"Von Instagram übernehmen"}),a,b,go,el("p",{id:"s"}));
+}
+(async()=>{
+ const use=async n=>{try{return await window.claude?.use(n)}catch{return null}};
+ const[db,user,s]=await Promise.all([use("db"),use("user"),use("sample")]);
+ ai=s;if(s)try{canImg=!!(await s.limits()).images}catch{}
+ if(db&&user){try{col=db.collection("data/users/"+await user.id());list=(await col.get()).docs.map(d=>({...d.data()})).sort((a,b)=>b.id.localeCompare(a.id))}
+  catch{m.replaceChildren(el("p",{textContent:"Deine Rezepte konnten nicht geladen werden. Bitte öffne die App neu."}));return}}
+ else list=local();
+ home();
+})();
+</script></body></html>
